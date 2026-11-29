@@ -1,0 +1,17 @@
+# 부팅할 때 DuckDNS 에 새 IP 를 알린다. 설치: docs/deploy.md 「고정 도메인」
+# 경로는 우분투 기본 계정(ubuntu)의 ~/railfeas 다 — 다른 곳에 받았으면 ExecStart 를 고친다
+[Unit]
+Description=Update DuckDNS record for RailFeas
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+ExecStart=/usr/bin/bash /home/ubuntu/railfeas/tools/deploy/duckdns.sh
+# 부팅 직후엔 인터넷이 아직일 수 있다 — 성공할 때까지 30초 뒤에 다시
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

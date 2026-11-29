@@ -88,6 +88,33 @@ tail -n 12 deploy.log
 docker exec -it railfeas-db sh -c 'mysql -uroot -p railfeas -e "UPDATE \`user\` SET role=\"ADMIN\" WHERE email=\"가입한 이메일\""'
 ```
 
+## 고정 도메인 (DuckDNS)
+
+퍼블릭 IP 는 인스턴스를 껐다 켜면 바뀐다. 무료 도메인 [DuckDNS](https://www.duckdns.org) 에 **부팅할 때마다 새 IP 를 알려** 주소를 고정한다
+(탄력적 IP 는 중지한 동안에도 요금이 나가 쓰지 않는다). 서버에서 한 번만 한다.
+**아직 서버에서 해 보지 않았다**(11-29) — 스크립트만 이 PC 에서 가짜 응답으로 확인했다.
+
+1. duckdns.org 에 로그인해 이름을 하나 만든다. 화면의 **token** 은 비밀번호처럼 다룬다(채팅·저장소에 적지 않는다).
+2. 서버의 `.env` 에 두 줄을 넣는다(`nano ~/railfeas/.env`). `PUBLIC_URL` 도 새 주소로 바꾼다.
+   ```
+   DUCKDNS_DOMAIN=이름
+   DUCKDNS_TOKEN=토큰
+   PUBLIC_URL=http://이름.duckdns.org
+   ```
+3. 한 번 실행해 `DuckDNS 갱신 완료` 가 나오는지 본다.
+   ```bash
+   bash ~/railfeas/tools/deploy/duckdns.sh
+   ```
+4. 부팅 때 자동으로 돌게 하고, 바뀐 `PUBLIC_URL` 을 적용한다.
+   ```bash
+   sudo cp ~/railfeas/tools/deploy/duckdns.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now duckdns
+   ```
+   ```bash
+   cd ~/railfeas && docker compose -f docker-compose.yml -f docker-compose.deploy.yml up -d --force-recreate backend web
+   ```
+
+확인은 `systemctl status duckdns --no-pager`. 서비스 파일의 경로는 우분투 기본 계정의 `~/railfeas` 다.
+
 ## 5. 지키는 것
 
 - **API 문서는 닫혀 있다**(`SWAGGER_ENABLED: "false"`, 고정). `etl/test_no_secrets.py` 가 본다
@@ -107,7 +134,7 @@ docker exec -it railfeas-db sh -c 'mysql -uroot -p railfeas -e "UPDATE \`user\` 
 ## 함정
 
 - **서버 안에서는 200 인데 밖에서 안 열리면 보안 그룹이다** — 80 이 시간 초과이고 443 이 「연결 거부」 면 HTTP 대신 HTTPS 를 허용한 것이다(11-26)
-- **퍼블릭 IP 는 인스턴스를 중지했다 켜면 바뀐다** — `PUBLIC_URL` 과 소셜 콘솔 주소가 어긋난다. 고정하려면 탄력적 IP 를 붙인다
+- **퍼블릭 IP 는 인스턴스를 중지했다 켜면 바뀐다** — `PUBLIC_URL` 과 소셜 콘솔 주소가 어긋난다. 「고정 도메인」 을 설정하거나 탄력적 IP 를 붙인다
 - **계정에 따라 리전이 하나로 묶여 있다** — 다른 리전에서 「리전 사용 불가」 가 뜨면 콘솔의 「고급 기능」 을 켜야 한다. 배정된 리전에 만들어도 된다
 - **`.env` 값 끝의 공백** — compose 는 잘라 주지만 셸에서 `grep | cut` 으로 꺼내 넘기면 그대로 남는다. `frontend/.env` 의 키 끝 공백이
   nginx `rewrite` 의 인자를 늘려 `invalid number of arguments` 로 web 이 재시작을 반복했다(CRLF 도 같다)

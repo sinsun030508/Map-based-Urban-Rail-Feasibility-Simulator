@@ -41,6 +41,8 @@ grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee 
 
 **올리기**
 
+> 고정 도메인(DuckDNS, [`docs/deploy.md`](docs/deploy.md))을 설정한 서버는 **2·3번을 건너뛴다** — 부팅할 때 새 IP 가 알려지고, 5번에서 `http://이름.duckdns.org` 를 연다.
+
 1. **인스턴스 시작** 뒤 새 퍼블릭 IPv4 주소를 확인하고 터미널에 접속한다.
 2. `.env` 의 주소를 새 IP 로 바꾼다. 출력이 콘솔의 새 IP 와 같아야 한다.
    ```bash
