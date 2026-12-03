@@ -131,6 +131,86 @@ docker exec -it railfeas-db sh -c 'mysql -uroot -p railfeas -e "UPDATE \`user\` 
 - **HTTPS 는 아직 없다** — 80 만 연다. 로그인 토큰이 평문으로 오가므로 공개 운영 전에 도메인과 인증서(예: certbot)를 붙여야 한다.
   그때 `PUBLIC_URL` 과 소셜 콘솔의 주소도 `https` 로 바꾸고, nginx 에 HSTS(`Strict-Transport-Security`)를 더한다
 
+## 서버 내리고 올리기
+
+명령은 서버 터미널에서 실행한다. 처음 올리는 절차는 이 문서의 1~4절이다.
+
+> **콘솔의 「인스턴스 종료(Terminate)」 와 `docker compose down -v` 는 쓰지 않는다** — 서버 디스크나 가입 계정·시나리오가 지워진다.
+
+| | A. 앱만 끄기 | B. 인스턴스 중지 |
+|---|---|---|
+| 하는 곳 | 서버 터미널 | AWS 콘솔 |
+| 서버 요금 | 계속 나간다 | 멈춘다(디스크 요금은 계속) |
+| 퍼블릭 IP | 그대로 | **다시 켜면 바뀐다** |
+
+### A. 앱만 끄고 켜기
+
+내리기
+
+```bash
+cd ~/railfeas && docker compose -f docker-compose.yml -f docker-compose.deploy.yml stop
+```
+
+올리기
+
+```bash
+cd ~/railfeas && docker compose -f docker-compose.yml -f docker-compose.deploy.yml up -d
+```
+
+### B. 인스턴스 중지하고 시작하기
+
+**처음 중지하기 전에 한 번** — 스왑이 재부팅 뒤에도 켜지게 한다(`/swapfile` 을 만들어 둔 서버).
+
+```bash
+grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+```
+
+**내리기** — EC2 → 인스턴스 → 서버 선택 → 인스턴스 상태 → **인스턴스 중지**. A 의 `stop` 을 먼저 하지 않는다(직접 멈춘 컨테이너는 서버를
+켜도 자동으로 올라오지 않는다).
+
+**올리기**
+
+> 「고정 도메인」(위)을 설정한 서버는 **2·3번을 건너뛴다** — 부팅할 때 새 IP 가 알려지고, 5번에서 `http://이름.duckdns.org` 를 연다.
+
+1. **인스턴스 시작** 뒤 새 퍼블릭 IPv4 주소를 확인하고 터미널에 접속한다.
+2. `.env` 의 주소를 새 IP 로 바꾼다. 출력이 콘솔의 새 IP 와 같아야 한다.
+   ```bash
+   cd ~/railfeas && sed -i "s|^PUBLIC_URL=.*|PUBLIC_URL=http://$(curl -s https://checkip.amazonaws.com)|" .env && grep '^PUBLIC_URL' .env
+   ```
+3. 백엔드와 웹을 다시 만든다(빌드는 하지 않는다).
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.deploy.yml up -d --force-recreate backend web
+   ```
+4. 1~2분 뒤 확인한다 — 컨테이너 4개가 `Up`, `Swap` 2.0Gi, `api 200`.
+   ```bash
+   docker ps --format '{{.Names}}  {{.Status}}'; free -h | head -3; curl -s -o /dev/null -w 'api %{http_code}\n' http://localhost/api/auth/providers
+   ```
+5. 브라우저에서 `http://새IP` 를 연다(다시 로그인). 안 열리면 보안 그룹 80 의 소스(「내 IP」)를 다시 지정한다. 소셜 로그인을 쓰면 콘솔의 리디렉션
+   주소도 새 주소로 바꾼다.
+
+지도에 노선을 그리면 **건설비 · 예상 이용객 · B/C**를 산출하고, 그 수요에 맞는 교통수단과
+정차역을 추천하는 웹 서비스. 예비타당성조사(KDI PIMAC) 방법론을 축소·근사한
+개인 프로젝트(8주, 단독 / 학번 202245079 신선호).
+
+핵심 질문은 하나다 — **"이 구간에 지하철이 과한가?"**
+같은 노선을 지하철·경전철·트램·BRT·복선전철 × 지하/고가/지상으로 모두 계산해 나란히 보여 준다.
+
+```
+12.28km 서울시청~잠실 · 노선 둘레 인구 36.3만 · 예상 이용객 28.2만/일        (2026-11 계산)
+  광역급행  고가     6,635억   B/C 6.56  ← 추천
+  BRT 고급형 지상      595억   B/C 5.30   (이용객 10.0만 — BRT 보정)
+  복선전철  고가     8,484억   B/C 3.73
+  지하철    고가   1조1,282억   B/C 1.83   ⚠ 과잉 투자 검토
+  경전철    고가     7,131억   B/C 1.53   (이용객 18.7만 — 경전철 보정)
+  지하철    지하   1조7,743억   B/C 1.16   ⚠ 과잉 투자 검토
+```
+
+**절대값이 아니라 순위를 읽는다.** 수요는 인구·종사자로 한 번 추정하고, 실측이 있는 수단만 그 행을 줄인다 — 경전철 0.66배(우이신설·신림·인천 2호선·의정부·에버라인·김포골드·부산김해·부산 4호선·대구 3호선),
+BRT 0.35배(세종 BRT 축, 행복청 2024). 트램은 국내 운영 노선이 없어 **보정하지 못했다.** 이용객은 역 승차·하차를 합한 수라 한 통행을 두 번 세므로,
+편익은 그 0.777배(노선 이용자 = 승차 + 환승유입, 서울교통공사 실측)로 센다. 11-08 까지는 이 둘이 빠져 BRT 가 B/C 20 으로 추천됐었다.
+
+B/C 의 비용은 건설비뿐이라 운영비만큼 **높게** 나온다(KDI 예타 사례로 약 0.75~0.79배) — 아래 한계 참고.
+
 ## 함정
 
 - **서버 안에서는 200 인데 밖에서 안 열리면 보안 그룹이다** — 80 이 시간 초과이고 443 이 「연결 거부」 면 HTTP 대신 HTTPS 를 허용한 것이다(11-26)
