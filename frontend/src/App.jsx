@@ -8,7 +8,7 @@ import { usingVWorld } from './map/mapStyle';
 import ComparePage from './scenario/ComparePage';
 import { gainsNothing } from './scenario/gainsNothing';
 import { defaultRow, outsideLengthRange } from './scenario/lengthRange';
-import { followsRoad, mergeRoadMountain, mountainFor, newPieces, roadMountainView } from './scenario/mountainNote';
+import { detourPlan, followsRoad, mergeRoadMountain, mountainFor, newPieces, roadMountainView } from './scenario/mountainNote';
 import { drawnStructure } from './scenario/drawnStructure';
 import { drawnLine } from './scenario/drawnLine';
 import { mergeRoadWater } from './scenario/roadWater';
@@ -178,17 +178,21 @@ export default function App() {
   // **산·물·구역은 지도에 지금 그려진 선으로 묻는다**(11-26 사용자 요청) — 철도 행은 정차역이 큰길로 옮겨져 지도 선이 그 역들을 지나는데,
   // 찍은 직선으로 물어 갈색·파란 토막이 빨간 선 밖 허공에 떴다. 서버도 같은 선으로 터널비를 잰다(`StationLine`).
   // 도로를 따라가는 행은 새 구간만 따로 묻는다(아래 roadNew) — 그때 이 답은 쓰이지 않는다
-  const asked = drawnLine(points, shown) || points;
-  const askedKey = JSON.stringify(asked);
-  const waterKey = JSON.stringify([asked, waterStructure]);
+  // **우회 제안은 찍은 점으로만 만든다**(12-23) — 역을 끼운 선으로 물었더니 「바꾸기」 가 역을 모두 경유점으로 굳혔고, 역이 50개를 넘으면 안내가 사라졌다.
+  // 그래서 둘을 함께 보낸다: 찍은 점(points)과, 다를 때만 그려진 선(line)
+  const drawn = drawnLine(points, shown);
+  const line = drawn && drawn !== points ? drawn : null;
+  const askedKey = JSON.stringify([points, line]);
+  const waterKey = JSON.stringify([points, line, waterStructure]);
+  const toRequest = (list) => list?.map(([lng, lat]) => ({ latitude: lat, longitude: lng }));
   useEffect(() => {
-    if (asked.length < 2) {
+    if (points.length < 2) {
       setWater(null);
       return undefined;
     }
     const key = waterKey;
     const t = setTimeout(() => {
-      api.detour(asked.map(([lng, lat]) => ({ latitude: lat, longitude: lng })), waterStructure)
+      api.detour(toRequest(points), waterStructure, toRequest(line))
         .then((r) => setWater({ key, ...r }))
         .catch(() => setWater(null));
     }, 600);
@@ -203,13 +207,13 @@ export default function App() {
    * 행을 골라도 산 안내가 안 떴다 — 그 행들의 건설비엔 터널비가 들어 있는데. 보일지는 지도에 그린 행의 구조로 정한다(아래 `mountainShown`)
    */
   useEffect(() => {
-    if (asked.length < 2) {
+    if (points.length < 2) {
       setMountain(null);
       return undefined;
     }
     const key = askedKey;
     const t = setTimeout(() => {
-      api.mountain(asked.map(([lng, lat]) => ({ latitude: lat, longitude: lng })), 'ELEVATED')
+      api.mountain(toRequest(points), 'ELEVATED', toRequest(line))
         .then((r) => setMountain({ key, ...r }))
         .catch(() => setMountain(null));
     }, 600);
@@ -251,13 +255,13 @@ export default function App() {
    * **구조와 상관없다**(문화재 구역은 지하 굴착이 문제다). **이 훅도 아래의 이른 `return` 보다 위에 있어야 한다**
    */
   useEffect(() => {
-    if (asked.length < 2) {
+    if (points.length < 2) {
       setZone(null);
       return undefined;
     }
     const key = askedKey;
     const t = setTimeout(() => {
-      api.zoneDetour(asked.map(([lng, lat]) => ({ latitude: lat, longitude: lng })))
+      api.zoneDetour(toRequest(points), toRequest(line))
         .then((r) => setZone({ key, ...r }))
         .catch(() => setZone(null));
     }, 600);
@@ -352,7 +356,7 @@ export default function App() {
     : (zone && zone.key === askedKey ? zone : null);
   // 터널 토막(갈색)과 돌아가는 안의 미리보기(점선) — 돌아갈 수 있는 구간이 있을 때만 미리보기를 그린다
   const mountainPieces = (mountainNow?.mountains || []).flatMap((m) => m.pieces || []);
-  const mountainPreview = (mountainNow?.mountains || []).some((m) => m.detoured)
+  const mountainPreview = detourPlan(mountainNow).some((m) => m.detoured)
     ? mountainNow.points.map((p) => [Number(p.longitude), Number(p.latitude)])
     : null;
 

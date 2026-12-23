@@ -1,7 +1,7 @@
 // `npm test` (node --test). 산 구간 안내 문구 — 「산 없음」 과 「지형 자료 없음」, 「0원」 과 「모름」 을 섞지 않는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { followsRoad, mergeRoadMountain, mountainFor, mountainNote, newPieces, roadMountainNote, roadMountainView } from './mountainNote.js';
+import { detourPlan, followsRoad, mergeRoadMountain, mountainFor, mountainNote, newPieces, roadMountainNote, roadMountainView } from './mountainNote.js';
 
 const RES = {
   available: true,
@@ -179,4 +179,20 @@ test('새 구간이 여럿이면 묶어 센다 — 구간 번호는 다시 매�
   assert.ok(Math.abs(merged.roadTunnelKm - 0.5) < 1e-9);
   assert.equal(mergeRoadMountain([MTN, { ...MTN, roadTunnelKm: null }]).roadTunnelKm, null);
   assert.equal(mergeRoadMountain([]), null);
+});
+
+test('그린 선을 따로 물었으면 터널은 그 선의 것, 돌아가는 안은 찍은 점의 것(alternatives)을 읽는다(12-23)', () => {
+  const res = {
+    ...RES,
+    mountains: [{ index: 1, tunnelKm: 1.5, detoured: false, addedKm: 0, pieces: [] }],
+    alternatives: RES.mountains,
+  };
+  const n = mountainNote(res, null);
+  assert.match(n.lengths, /산 구간 1곳/);
+  assert.match(n.lengths, /터널 1\.5km/);
+  assert.match(n.lengths, /1곳은 돌아가면 \+5\.1km/);
+  assert.equal(n.canApply, true);
+  // 수단을 따로 따진 안으로 바꾸면 그 수단의 alternatives 를 본다 — 공통 안의 것이 남으면 점선과 문구가 어긋난다
+  const own = mountainFor({ ...res, modePlans: [{ mode: 'TRAM', points: [], mountains: res.mountains, deltas: [], alternatives: null }] }, { modeType: 'TRAM' });
+  assert.deepEqual(detourPlan(own), res.mountains);
 });

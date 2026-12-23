@@ -43,6 +43,8 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
     # 덮어쓴다 — 덧붙이면 손님이 보낸 값이 맨 앞에 남아 로그인 횟수 제한을 주소를 바꿔 비켜 간다
     proxy_set_header X-Forwarded-For $remote_addr;
+    # 표준 헤더 Forwarded 는 지운다 — 백엔드(Spring)는 이것을 X-Forwarded-For 보다 먼저 믿어, 그대로 넘기면 주소를 꾸며 횟수 제한을 비켜 간다
+    proxy_set_header Forwarded "";
 
     # 화면 주소(/oauth/callback 등)는 index.html 이 받는다
     location / {

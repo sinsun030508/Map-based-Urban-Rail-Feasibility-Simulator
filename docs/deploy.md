@@ -123,7 +123,7 @@ docker exec -it railfeas-db sh -c 'mysql -uroot -p railfeas -e "UPDATE \`user\` 
 - **`docker compose down -v` 를 쓰지 않는다** — 볼륨이 지워지면 가입 계정과 시나리오가 사라진다
 - **로그인은 (이메일, 접속 주소)마다 15분에 10번까지다** — 앞단에 프록시·로드밸런서를 하나 더 두면 접속 주소가 그 장비로 보이니
   `nginx.conf.template` 의 `X-Forwarded-For` 를 함께 고친다
-- **가입은 접속 주소마다 한 시간에 10번까지다**(`SIGNUP_MAX_PER_HOUR` 로 바꾼다) — 중복 이메일(409)도 센다
+- **가입은 접속 주소마다 한 시간에 10번까지다**(`.env` 의 `SIGNUP_MAX_PER_HOUR` 로 바꾼다. 동시 계산 한도는 `CALC_MAX_CONCURRENT`·`CALC_MAX_PER_USER`) — 중복 이메일(409)도 센다
 - **nginx 가 보안 헤더와 속도 제한을 건다**(`frontend/nginx.conf.template`, 11-26) — `X-Frame-Options`·CSP·`nosniff` 와, 접속 주소마다
   API 초당 10(burst 50)·로그인/가입 분당 10(burst 10)·VWorld 타일 초당 30(burst 200). 막히면 `{"message": ...}` 429 다.
   **지도에 새 외부 출처(타일·글꼴)를 붙이면 CSP 의 `img-src`·`connect-src` 에 넣는다** — 안 넣으면 지도가 비고 콘솔에만 위반이 뜬다.

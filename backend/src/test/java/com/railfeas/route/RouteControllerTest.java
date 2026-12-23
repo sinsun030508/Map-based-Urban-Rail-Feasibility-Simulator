@@ -328,4 +328,86 @@ class RouteControllerTest {
         Assertions.assertThatThrownBy(() -> controller().detour(new RouteController.DetourRequest(far, StructureType.ELEVATED)))
                 .isInstanceOf(ApiException.class);
     }
+
+    /** 두 점 사이에 역을 n 개 끼운 선 — 지도에 그려진 철도 노선 */
+    private static List<ScenarioDto.PointRequest> withStations(List<ScenarioDto.PointRequest> ends, int n) {
+        double[] a = {ends.get(0).latitude().doubleValue(), ends.get(0).longitude().doubleValue()};
+        double[] b = {ends.get(1).latitude().doubleValue(), ends.get(1).longitude().doubleValue()};
+        return java.util.stream.IntStream.range(0, n)
+                .mapToObj(i -> p(a[0] + (b[0] - a[0]) * i / (n - 1), a[1] + (b[1] - a[1]) * i / (n - 1))).toList();
+    }
+
+    @Test
+    @DisplayName("그린 선은 역이 50개를 넘어도 받는다 — 400 이면 긴 노선의 안내가 통째로 사라진다. 찍은 점은 50개 그대로(12-23)")
+    void 그린_선은_역이_많아도_받는다() {
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var v = factory.getValidator();
+            assertThat(v.validate(new RouteController.DetourRequest(CHUPUNG, null, withStations(CHUPUNG, 1_200)))).isEmpty();
+            assertThat(v.validate(new RouteController.DetourRequest(CHUPUNG, null, null))).isEmpty();
+            assertThat(v.validate(new RouteController.DetourRequest(withStations(CHUPUNG, 51), null, null))).isNotEmpty();
+            assertThat(v.validate(new RouteController.DetourRequest(CHUPUNG, null,
+                    withStations(CHUPUNG, RouteController.MAX_LINE_POINTS + 1)))).isNotEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("호수 우회는 찍은 점으로만 — 역을 끼운 선을 함께 보내도 제안이 그대로고 역이 경유점으로 굳지 않는다(12-23)")
+    void 우회_제안은_찍은_점으로() {
+        RouteController c = controller();
+        var alone = c.detour(new RouteController.DetourRequest(SINGAL, StructureType.ELEVATED));
+        var both = c.detour(new RouteController.DetourRequest(SINGAL, StructureType.ELEVATED, withStations(SINGAL, 40)));
+
+        assertThat(both.crossings()).isEqualTo(alone.crossings());
+        assertThat(both.points()).isEqualTo(alone.points());
+
+        // 물 위 길이는 그린 선으로 잰다 — 그린 선이 호수를 비껴가면 길이도 제안도 없다
+        var north = List.of(p(37.2391, 127.06), p(37.30, 127.06), p(37.30, 127.14), p(37.2391, 127.14));
+        var beside = c.detour(new RouteController.DetourRequest(SINGAL, StructureType.ELEVATED, north));
+        assertThat(beside.waterKm()).extracting(WaterBodies.Span::name).doesNotContain("신갈저수지");
+        assertThat(beside.crossings()).isEmpty();
+        assertThat(beside.points()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("산 — 터널은 그린 선으로, 돌아가는 안은 찍은 점으로(12-23)")
+    void 산도_둘을_가른다() {
+        RouteController c = controller(Path.of("src/test/resources/dem"), List.of(
+                standard(ModeType.HEAVY_METRO, StructureType.ELEVATED, 550),
+                standard(ModeType.TRAM, StructureType.AT_GRADE, 273)));
+        var ends = List.of(p(36.14, 128.03), p(36.14, 128.05));
+        // 역에 들르느라 조금 비킨 선
+        var line = List.of(p(36.14, 128.03), p(36.1405, 128.036), p(36.14, 128.043), p(36.14, 128.05));
+        var alone = c.mountain(new RouteController.DetourRequest(ends, StructureType.ELEVATED)).modePlans().get(0);
+        var lineOnly = c.mountain(new RouteController.DetourRequest(line, StructureType.ELEVATED));
+        var res = c.mountain(new RouteController.DetourRequest(ends, StructureType.ELEVATED, line));
+        var tram = res.modePlans().get(0);
+
+        // 「바꾸기」 할 점은 찍은 점의 안과 같다
+        assertThat(tram.points()).isEqualTo(alone.points());
+        assertThat(tram.alternatives()).extracting(MountainDetour.Mountain::detoured).containsExactly(true);
+        // 터널 길이·뚫는 비용은 그린 선의 것 — 비교표 건설비와 같은 선이다
+        assertThat(tram.mountains()).extracting(MountainDetour.Mountain::tunnelKm)
+                .isEqualTo(lineOnly.mountains().stream().map(MountainDetour.Mountain::tunnelKm).toList());
+        assertThat(tram.mountains()).noneMatch(MountainDetour.Mountain::detoured);
+        var d = tram.deltas().get(0);
+        var a = alone.deltas().get(0);
+        assertThat(d.tunnelExtraCost()).isEqualTo(lineOnly.modePlans().get(0).deltas().get(0).tunnelExtraCost());
+        // 화면이 적는 차액(돌아가기 − 뚫기)은 찍은 점에서 잰 값 그대로다
+        assertThat(d.detourExtraCost() - d.tunnelExtraCost()).isEqualTo(a.detourExtraCost() - a.tunnelExtraCost());
+    }
+
+    @Test
+    @DisplayName("구역 — 지나는지는 그린 선으로, 피해 가는 선형은 찍은 점으로(12-23)")
+    void 구역도_둘을_가른다() {
+        RouteController c = controller();
+        var ends = List.of(p(37.5736461, 126.9372454), p(37.5892438, 127.0073508));
+        var alone = c.zones(new RouteController.DetourRequest(ends, null));
+        var both = c.zones(new RouteController.DetourRequest(ends, null, withStations(ends, 40)));
+        assertThat(both.zones()).isEqualTo(alone.zones());
+        assertThat(both.points()).isEqualTo(alone.points());
+
+        // 그린 선이 구역을 비껴가면 알리지 않는다
+        var south = List.of(ends.get(0), p(37.54, 126.97), p(37.54, 127.0073508), ends.get(1));
+        assertThat(c.zones(new RouteController.DetourRequest(ends, null, south)).zones()).isEmpty();
+    }
 }
