@@ -88,12 +88,13 @@ export const api = {
   deleteScenario: (id) => request(`/scenarios/${id}`, { method: 'DELETE' }),
   // 호수·저수지를 지나면 돌아가는 선형을 제안한다 — 저장하지 않는다
   // 지하는 서버가 우회를 제안하지 않는다(물 밑으로 지난다) — 구조를 함께 보낸다
-  detour: (points, structure) =>
-    request('/route/detour', { method: 'POST', body: { points, structure } }),
-  mountain: (points, structure) =>
-    request('/route/mountain', { method: 'POST', body: { points, structure } }),
+  // line 은 지도에 그린 선(철도 행은 역을 잇는 선) — 보여 주는 값은 이 선으로, 우회 제안은 찍은 점(points)으로 만든다. 없으면 빼고 보낸다
+  detour: (points, structure, line) =>
+    request('/route/detour', { method: 'POST', body: { points, structure, line } }),
+  mountain: (points, structure, line) =>
+    request('/route/mountain', { method: 'POST', body: { points, structure, line } }),
   // 궁궐·상수원·군사 구역 — 선이 지나면 알리고 피해 가는 선형을 제안한다(구조와 무관)
-  zoneDetour: (points) => request('/route/zones', { method: 'POST', body: { points } }),
+  zoneDetour: (points, line) => request('/route/zones', { method: 'POST', body: { points, line } }),
   // 실제 대중교통 경로(TMAP) — status 는 버튼을 보일지 묻는 것이라 한도를 안 쓴다. transit 은 **누를 때만** 부른다
   transitStatus: () => request('/route/transit'),
   transit: (from, to) => request('/route/transit', { method: 'POST', body: { from, to } }),

@@ -1,6 +1,12 @@
 import { money } from '../format.js';
 
 /**
+ * 돌아가는 안을 읽을 산 구간들 — 그린 선(`line`)을 따로 물었으면 찍은 점 기준(`alternatives`), 아니면 `mountains` 그대로다.
+ * 역을 이은 선의 `mountains` 는 터널만 말한다(돌아가는 안이 없다)
+ */
+export const detourPlan = (res) => res?.alternatives || res?.mountains || [];
+
+/**
  * 산 구간 안내 문구(`/api/route/mountain` 응답 → 패널 한 칸). 화면 규칙은 `frontend/CLAUDE.md`.
  *
  * - **계산 전**에는 수단과 무관한 길이만(터널 km · 돌아가면 +km). 건설비·소요시간은 수단마다 다르다
@@ -19,10 +25,11 @@ export function mountainNote(res, row) {
   if (!ms.length) return null;
 
   const tunnel = ms.reduce((s, m) => s + m.tunnelKm, 0);
-  const detoured = ms.filter((m) => m.detoured);
+  const plan = detourPlan(res);
+  const detoured = plan.filter((m) => m.detoured);
   const added = detoured.reduce((s, m) => s + m.addedKm, 0);
-  const costlier = ms.filter((m) => m.costlier).length;
-  const some = (n) => (n === ms.length ? '' : `${n}곳은 `);
+  const costlier = plan.filter((m) => m.costlier).length;
+  const some = (n) => (n === plan.length ? '' : `${n}곳은 `);
   const lengths = `산 구간 ${ms.length}곳 — 35‰ 보다 가파릅니다. 뚫으면 터널 ${tunnel.toFixed(1)}km`
     + (detoured.length ? ` · ${some(detoured.length)}돌아가면 +${added.toFixed(1)}km` : '')
     + (costlier ? ` · ${some(costlier)}돌아가는 편이 비싸 뚫습니다` : '')
@@ -39,7 +46,7 @@ export function mountainNote(res, row) {
 export function mountainFor(res, row) {
   if (!res || !row) return res;
   const own = (res.modePlans || []).find((p) => p.mode === row.modeType);
-  return own ? { ...res, points: own.points, mountains: own.mountains, deltas: own.deltas } : res;
+  return own ? { ...res, points: own.points, mountains: own.mountains, deltas: own.deltas, alternatives: own.alternatives } : res;
 }
 
 function costLine(res, row, anyDetour) {

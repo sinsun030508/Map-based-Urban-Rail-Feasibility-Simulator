@@ -109,3 +109,22 @@ def test_배포의_비밀값은_기본값이_없다():
 def test_이미지에_env_가_들어가지_않는다(folder):
     ignore = (ROOT / folder / '.dockerignore').read_text(encoding='utf-8').split()
     assert '.env' in ignore
+
+
+def test_nginx_는_손님이_보낸_주소_헤더를_넘기지_않는다():
+    # 백엔드(Spring)는 표준 Forwarded 를 X-Forwarded-For 보다 먼저 믿는다. 그대로 넘기면 손님이 접속 주소를 꾸며
+    # 로그인·가입 횟수 제한을 비켜 간다(12-23)
+    text = (ROOT / 'frontend' / 'nginx.conf.template').read_text(encoding='utf-8')
+    assert re.search(r'^\s*proxy_set_header Forwarded "";', text, re.M)
+    assert re.search(r'^\s*proxy_set_header X-Forwarded-For \$remote_addr;', text, re.M)
+    # location 이 proxy_set_header 를 하나라도 쓰면 server 단의 것을 통째로 안 물려받는다 — 백엔드로 가는 location 에는 두지 않는다
+    blocks = [b for b in re.findall(r'location [^{]+\{([^}]*)\}', text) if 'backend:9090' in b]
+    assert blocks and not [b for b in blocks if re.search(r'^\s*proxy_set_header', b, re.M)]
+
+
+@pytest.mark.parametrize('name', ['SIGNUP_MAX_PER_HOUR', 'CALC_MAX_CONCURRENT', 'CALC_MAX_PER_USER'])
+def test_배포가_한도_설정을_백엔드에_넘긴다(name):
+    # compose 가 안 넘기면 .env 에 적어도 조용히 안 먹는다(12-23). 기본값은 application.yml 과 같아야 한다
+    default = re.search(r'\$\{' + name + r':(\d+)\}',
+                        (ROOT / 'backend/src/main/resources/application.yml').read_text(encoding='utf-8')).group(1)
+    assert f'{name}: ${{{name}:-{default}}}' in DEPLOY.read_text(encoding='utf-8')
